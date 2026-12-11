@@ -1,6 +1,25 @@
 {
-  "updatedAt": "2026-12-11T17:45:21+08:00",
+  "updatedAt": "2026-12-11T17:56:18+08:00",
   "events": [
+    {
+      "noticeNo": "240/2026",
+      "date": "2026/12/09",
+      "title": "梅窩對開水域的無人機操作",
+      "category": "drone",
+      "shortBadge": "🚁 梅窩無人機",
+      "summary": "自2026年12月9日起，於梅窩東南面對開水域進行低空無人機操作，路徑連接座標(A)22º15.648′N 114º00.376′E至(B)22º15.714′N 114º00.954′E，為期約兩個月。期間船長及船隻負責人須留意並謹慎駕駛，避免進入操作區。",
+      "affectedWaters": "梅窩對開水域",
+      "timeWindows": [
+        {
+          "start": "2026-12-09T00:00:00+08:00",
+          "end": "2027-02-09T00:00:00+08:00",
+          "note": "約兩個月的無人機操作期間"
+        }
+      ],
+      "presetZone": null,
+      "pdfUrl": "https://www.mardep.gov.hk/filemanager/tc/share/notices/pdf/mdn26240c.pdf",
+      "analyzedAt": "2026-12-11T17:56:17+08:00"
+    },
     {
       "noticeNo": "238/2026",
       "date": "2026/12/04",
