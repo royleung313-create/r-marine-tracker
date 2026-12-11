@@ -1,72 +1,139 @@
 {
-  "updatedAt": "2026-12-11T17:56:18+08:00",
+  "updatedAt": "2026-12-11T18:13:30+08:00",
   "events": [
-    {
-      "noticeNo": "240/2026",
-      "date": "2026/12/09",
-      "title": "梅窩對開水域的無人機操作",
-      "category": "drone",
-      "shortBadge": "🚁 梅窩無人機",
-      "summary": "自2026年12月9日起，於梅窩東南面對開水域進行低空無人機操作，路徑連接座標(A)22º15.648′N 114º00.376′E至(B)22º15.714′N 114º00.954′E，為期約兩個月。期間船長及船隻負責人須留意並謹慎駕駛，避免進入操作區。",
-      "affectedWaters": "梅窩對開水域",
-      "timeWindows": [
-        {
-          "start": "2026-12-09T00:00:00+08:00",
-          "end": "2027-02-09T00:00:00+08:00",
-          "note": "約兩個月的無人機操作期間"
-        }
-      ],
-      "presetZone": null,
-      "pdfUrl": "https://www.mardep.gov.hk/filemanager/tc/share/notices/pdf/mdn26240c.pdf",
-      "analyzedAt": "2026-12-11T17:56:17+08:00"
-    },
     {
       "noticeNo": "238/2026",
       "date": "2026/12/04",
       "title": "紅磡新海濱對開海面設立限制區",
       "category": "drone",
       "shortBadge": "🚁 紅磡無人機表演",
-      "summary": "2026年12月17、23、30日，於紅磡新海濱對開海面設立限制區，以便舉行無人機表演，受影響時間為1700時至2200時，同時尖沙咀五號梯台登岸梯級將暫時封閉",
-      "affectedWaters": "維多利亞港紅磡新海濱對開海面",
+      "summary": "於2026年12月17日、23日及30日，於紅磡新海濱對開的維多利亞港海面設立臨時限制區，供無人機表演使用，時間為1700至2200。期間尖沙咀五號梯台暫時封閉，除政府小輪及獲准船隻外，其他船隻不得進入限制區。",
+      "affectedWaters": "紅磡新海濱對開的維多利亞港海面",
       "timeWindows": [
         {
           "start": "2026-12-17T17:00:00+08:00",
           "end": "2026-12-17T22:00:00+08:00",
-          "note": "首個演出日"
+          "note": "無人機表演"
         },
         {
           "start": "2026-12-23T17:00:00+08:00",
           "end": "2026-12-23T22:00:00+08:00",
-          "note": "第二個演出日"
+          "note": "無人機表演"
         },
         {
           "start": "2026-12-30T17:00:00+08:00",
           "end": "2026-12-30T22:00:00+08:00",
-          "note": "第三個演出日"
+          "note": "無人機表演"
         }
       ],
       "presetZone": null,
+      "polygon": [
+        [
+          22.297667,
+          114.18305
+        ],
+        [
+          22.297317,
+          114.183383
+        ],
+        [
+          22.29545,
+          114.181033
+        ],
+        [
+          22.297667,
+          114.178933
+        ]
+      ],
+      "center": [
+        22.297025,
+        114.1816
+      ],
+      "coordSource": "wgs84_polygon",
+      "coordinatesSummary": "限制區由(A)至(D)四點座標圍成，形成紅磡新海濱對開的臨時封海區域。",
+      "needsManualMapCheck": true,
       "pdfUrl": "https://www.mardep.gov.hk/filemanager/tc/share/notices/pdf/mdn26238c.pdf",
-      "analyzedAt": "2026-12-11T17:45:20+08:00"
+      "analyzedAt": "2026-12-11T18:13:29+08:00"
     },
     {
       "noticeNo": "239/2026",
       "date": "2026/12/07",
       "title": "滑浪風帆比賽及封閉登岸梯級",
       "category": "race",
-      "shortBadge": "🏊‍♂️ 維港滑浪風帆比賽",
-      "summary": "2026年12月13日0900時至1630時在維多利亞港舉行滑浪風帆比賽，預料約130名選手參賽，灣仔繞道五號及六號梯台將暫時封閉",
-      "affectedWaters": "維多利亞港中環至灣仔一帶",
+      "shortBadge": "🏄‍♂️ 滑浪風帆賽",
+      "summary": "2026年12月13日09:00至16:30，於維多利亞港舉行滑浪風帆比賽，期間比賽區域以(A)-(D)四點座標圍繞，並暫時封閉灣仔繞道五號及六號登岸梯級，船隻須改用其他登岸設施。",
+      "affectedWaters": "維多利亞港",
       "timeWindows": [
         {
           "start": "2026-12-13T09:00:00+08:00",
           "end": "2026-12-13T16:30:00+08:00",
-          "note": "滑浪風帆比賽"
+          "note": "比賽期間"
         }
       ],
       "presetZone": null,
+      "polygon": [
+        [
+          22.283,
+          114.176733
+        ],
+        [
+          22.285067,
+          114.176733
+        ],
+        [
+          22.2846,
+          114.1809
+        ],
+        [
+          22.284317,
+          114.1809
+        ]
+      ],
+      "center": [
+        22.284246,
+        114.178816
+      ],
+      "coordSource": "wgs84_polygon",
+      "coordinatesSummary": "比賽區域由四點 (A)-(D) 座標圍繞，形成約0.02平方海里區域。",
+      "needsManualMapCheck": true,
       "pdfUrl": "https://www.mardep.gov.hk/filemanager/tc/share/notices/pdf/mdn26239c.pdf",
-      "analyzedAt": "2026-12-11T17:45:13+08:00"
+      "analyzedAt": "2026-12-11T18:13:26+08:00"
+    },
+    {
+      "noticeNo": "240/2026",
+      "date": "2026/12/09",
+      "title": "梅窩對開水域的無人機操作",
+      "category": "drone",
+      "shortBadge": "🚁 梅窩無人機",
+      "summary": "自即時起至約兩個月內，於梅窩東南面水域設立低空無人機操作路徑，連接坐標 (A) 22º 15.648’ N 114º 00.376’ E 至 (B) 22º 15.714’ N 114º 00.954’ E，船隻須留意並謹慎駕駛。",
+      "affectedWaters": "梅窩對開水域",
+      "timeWindows": [
+        {
+          "start": "2026-12-09T00:00:00+08:00",
+          "end": "2027-02-09T23:59:59+08:00",
+          "note": "約兩個月"
+        }
+      ],
+      "presetZone": null,
+      "polygon": [
+        [
+          22.2608,
+          114.006267
+        ],
+        [
+          22.2619,
+          114.0159
+        ]
+      ],
+      "center": [
+        22.26135,
+        114.011083
+      ],
+      "coordSource": "wgs84_point",
+      "coordinatesSummary": "操作路徑端點：A 22º 15.648’ N 114º 00.376’ E；B 22º 15.714’ N 114º 00.954’ E。",
+      "needsManualMapCheck": true,
+      "pdfUrl": "https://www.mardep.gov.hk/filemanager/tc/share/notices/pdf/mdn26240c.pdf",
+      "analyzedAt": "2026-12-11T18:13:23+08:00"
     }
   ]
 }
