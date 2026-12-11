@@ -1,0 +1,64 @@
+name: R! Marine MDN Sentinel
+
+on:
+  schedule:
+    # 香港時間每日 09:00 及 18:00（UTC 01:00 及 10:00）
+    - cron: '0 1,10 * * *'
+  workflow_dispatch:
+    inputs:
+      test_count:
+        description: '手動測試：重掃最新幾份通告（0 = 正常增量掃描）'
+        required: false
+        default: '0'
+      force_test_email:
+        description: '手動測試：即使全部屬低優先仍強制寄測試報告'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mdn-sentinel
+  cancel-in-progress: false
+
+jobs:
+  scan-mdn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install --quiet requests beautifulsoup4 pypdf
+
+      - name: Run MDN Sentinel
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          GAS_MAIL_URL: ${{ secrets.GAS_MAIL_URL }}
+          GAS_MAIL_TOKEN: ${{ secrets.GAS_MAIL_TOKEN }}
+          TEST_COUNT: ${{ inputs.test_count || '0' }}
+          FORCE_TEST_EMAIL: ${{ inputs.force_test_email || 'false' }}
+        run: python scripts/mdn-sentinel.py
+
+      - name: Commit updated state as bot
+        run: |
+          if [ -n "$(git status --porcelain data/)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/mdn-state.json data/temp-events.json
+            git commit -m "chore(sentinel): update MDN state and temp events"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push
+          else
+            echo "No state changes to commit."
+          fi
