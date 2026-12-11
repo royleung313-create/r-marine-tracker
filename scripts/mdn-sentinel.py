@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-R! Marine — AI 海事哨兵（第一批：每日自動掃描海事處通告 PDF ＋ 分級寄信）
+R! Marine — AI 海事哨兵（第一批強化版：PDF 掃描 ＋ 自動精準換算 WGS84 坐標 ＋ 分級寄信）
 - 數據源 1（主力）：海事處官方開放數據 CSV（DATA.GOV.HK 繁中／英文）
 - 數據源 2（後備）：海事處網頁動態抓取（含 RSS XML 自動探索）
 - 數據源 3（兜底）：R! Marine 氣象 Worker 已解析之 mdNotices
 - AI 主力：Groq (openai/gpt-oss-120b → openai/gpt-oss-20b)
 - AI 後備：Cloudflare Workers AI (@cf/meta/llama-3.3-70b-instruct-fp8-fast → @cf/qwen/qwen3-30b-a3b-fp8)
+- 坐標引擎：由 Python 數學精準換算度分／度分秒／十進制 WGS84（含香港水域範圍防呆）
 - 匿名寄信：經 Google Apps Script 中轉（公開日誌與倉庫零曝光個人 Email）
 """
 
@@ -43,6 +44,10 @@ EVENTS_PATH = "data/temp-events.json"
 RECENT_WINDOW = 30
 MAX_SEEN_KEEP = 2000
 
+# 香港水域 WGS84 防呆邊界
+HK_LAT_MIN, HK_LAT_MAX = 22.10, 22.60
+HK_LON_MIN, HK_LON_MAX = 113.80, 114.45
+
 HTTP_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
     "Accept-Language": "zh-HK,zh-TW;q=0.9,en;q=0.8",
@@ -69,6 +74,10 @@ SYSTEM_PROMPT = """你是香港海事安全分析員，專責閱讀香港海事�
 3. "low"（低優先 — 日常零星工程或一般提示）：
    - 局部海事工程、海底鑽探／地盤勘測、鋪設海底電纜／水管、珊瑚或水質測量、單一碼頭／登岸梯級短暫維修封閉、小型局部限制區（非維港大型活動）、單宗海事意外安全通告、供船隻經營人一般參考。
 
+坐標抽取規則（極重要）：
+- 請直接原樣抄錄通告正文中主要限制區／封海區／比賽區的 WGS84 頂點坐標到 rawPolygonCoords，按順時針或原文順序 (A)(B)(C)(D)... 排列，切勿自行心算轉換十進制。
+- 若正文沒有列出多邊形頂點坐標（例如只寫「見附圖」），rawPolygonCoords 請回傳空陣列 []。
+
 請只回傳一個合法 JSON 物件（唔要 Markdown 標記、唔要多餘解釋），欄位固定如下：
 {
   "priority": "high" | "medium" | "low",
@@ -85,6 +94,7 @@ SYSTEM_PROMPT = """你是香港海事安全分析員，專責閱讀香港海事�
   ],
   "presetZone": "僅當屬常見標準活動區時填 vic_fireworks / wanchai_drone / westk_drone / vic_swim，否則填 null",
   "hasCoordinatesInText": true 或 false,
+  "rawPolygonCoords": ["若正文有主要限制區／封海區頂點坐標，逐點原樣抄錄如 22° 17.860' N 114° 10.983' E；否則空陣列 []"],
   "coordinatesSummary": "如為 high 或 medium 且正文有重要 WGS84 坐標，簡潔列出重點；否則留空字串",
   "needsManualMapCheck": true 或 false（若為 high 或 medium，但正文寫『見附圖』或未列出清楚坐標則填 true）,
   "cancelsNoticeNos": ["若此通告取消或取代現有臨時活動，填入對應舊通告編號如 230/2026，否則空陣列 []"]
@@ -111,6 +121,148 @@ def save_json(path: str, data):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
         f.write("\n")
+
+
+def _normalize_coord_text(text: str) -> str:
+    """統一全形與各類度分秒符號，方便正則精準解析。"""
+    s = str(text or "")
+    replacements = {
+        "°": "°", "º": "°", "˚": "°", "度": "°",
+        "′": "'", "’": "'", "‘": "'", "`": "'", "´": "'", "分": "'",
+        "″": '"', "”": '"', "“": '"', "''": '"', "秒": '"',
+        "，": ",", "；": ";", "：": ":", "（": "(", "）": ")",
+        "\u00a0": " ", "\u3000": " ",
+    }
+    for k, v in replacements.items():
+        s = s.replace(k, v)
+    return re.sub(r"\s+", " ", s)
+
+
+def _in_hk_waters(lat: float, lon: float) -> bool:
+    return (HK_LAT_MIN <= lat <= HK_LAT_MAX) and (HK_LON_MIN <= lon <= HK_LON_MAX)
+
+
+def _dedup_points(points: list) -> list:
+    cleaned = []
+    for lat, lon in points:
+        pt = [round(float(lat), 6), round(float(lon), 6)]
+        if not _in_hk_waters(pt[0], pt[1]):
+            continue
+        if cleaned and abs(cleaned[-1][0] - pt[0]) < 1e-6 and abs(cleaned[-1][1] - pt[1]) < 1e-6:
+            continue
+        cleaned.append(pt)
+    # 若首尾完全相同（閉合多邊形重覆起點），移除尾點由 Leaflet 自動閉合
+    if len(cleaned) >= 4 and abs(cleaned[0][0] - cleaned[-1][0]) < 1e-6 and abs(cleaned[0][1] - cleaned[-1][1]) < 1e-6:
+        cleaned.pop()
+    return cleaned
+
+
+def extract_hk_wgs84_points(text: str) -> list:
+    """
+    由文字精準解析香港水域 WGS84 坐標點，回傳 [[lat, lon], ...]（十進制度）。
+    支援格式：
+    1) 度分秒 DMS：22° 17' 51.6" N 114° 10' 58.9" E ／ 北緯 22度17分51.6秒 東經 114度10分58.9秒
+    2) 度十進分 DDM（海事處最常用）：22° 17.860' N 114° 10.983' E ／ 北緯 22° 17.860' 東經 114° 10.983'
+    3) 十進制度 DD：22.29767° N 114.18305° E 或 22.29767, 114.18305
+    """
+    s = _normalize_coord_text(text)
+    if not s:
+        return []
+
+    found = []
+
+    # 1) 度分秒 DMS（例：22° 17' 51.6" N 114° 10' 58.9" E 或 北緯 22° 17' 51.6" 東經 114° 10' 58.9"）
+    pat_dms = re.compile(
+        r"(?:北緯|N)?\s*(22)\s*°\s*(\d{1,2})\s*'\s*(\d{1,2}(?:\.\d+)?)\s*\"?\s*(?:N|北緯)?"
+        r"[\s,;、/及與and-]*"
+        r"(?:東經|E)?\s*(11[34])\s*°\s*(\d{1,2})\s*'\s*(\d{1,2}(?:\.\d+)?)\s*\"?\s*(?:E|東經)?",
+        re.I,
+    )
+    for m in pat_dms.finditer(s):
+        lat_d, lat_m, lat_s = int(m.group(1)), int(m.group(2)), float(m.group(3))
+        lon_d, lon_m, lon_s = int(m.group(4)), int(m.group(5)), float(m.group(6))
+        if lat_m < 60 and lat_s < 60 and lon_m < 60 and lon_s < 60:
+            lat = lat_d + lat_m / 60.0 + lat_s / 3600.0
+            lon = lon_d + lon_m / 60.0 + lon_s / 3600.0
+            if _in_hk_waters(lat, lon):
+                found.append((m.start(), lat, lon))
+
+    # 2) 度十進分 DDM（海事處佈告標準格式：22° 17.860' N 114° 10.983' E）
+    if not found:
+        pat_ddm = re.compile(
+            r"(?:北緯|N)?\s*(22)\s*°\s*(\d{1,2}(?:\.\d+)?)\s*'?\s*(?:N|北緯)?"
+            r"[\s,;、/及與and-]*"
+            r"(?:東經|E)?\s*(11[34])\s*°\s*(\d{1,2}(?:\.\d+)?)\s*'?\s*(?:E|東經)?",
+            re.I,
+        )
+        for m in pat_ddm.finditer(s):
+            lat_d, lat_m = int(m.group(1)), float(m.group(2))
+            lon_d, lon_m = int(m.group(3)), float(m.group(4))
+            if lat_m < 60 and lon_m < 60:
+                lat = lat_d + lat_m / 60.0
+                lon = lon_d + lon_m / 60.0
+                if _in_hk_waters(lat, lon):
+                    found.append((m.start(), lat, lon))
+
+    # 3) 十進制度 DD（例：22.29767, 114.18305）
+    if not found:
+        pat_dd = re.compile(
+            r"(?:北緯|N)?\s*(22\.\d{3,7})\s*°?\s*(?:N|北緯)?"
+            r"[\s,;、/]+"
+            r"(?:東經|E)?\s*(11[34]\.\d{3,7})\s*°?\s*(?:E|東經)?",
+            re.I,
+        )
+        for m in pat_dd.finditer(s):
+            lat, lon = float(m.group(1)), float(m.group(2))
+            if _in_hk_waters(lat, lon):
+                found.append((m.start(), lat, lon))
+
+    found.sort(key=lambda x: x[0])
+    return _dedup_points([(lat, lon) for _, lat, lon in found])
+
+
+def resolve_event_geometry(raw_coord_list: list, coord_summary: str, pdf_text: str, preset_zone):
+    """
+    混合精準解析策略（不靠 AI 心算）：
+    1. 優先解析 AI 原樣抄錄的 rawPolygonCoords（最能聚焦主要封海區頂點）
+    2. 其次解析 coordinatesSummary
+    3. 最後直接掃描 PDF 原文
+    """
+    polygon = []
+
+    if isinstance(raw_coord_list, list) and raw_coord_list:
+        joined = " ; ".join(str(x) for x in raw_coord_list if str(x).strip())
+        polygon = extract_hk_wgs84_points(joined)
+
+    if len(polygon) < 3 and coord_summary:
+        pts_sum = extract_hk_wgs84_points(coord_summary)
+        if len(pts_sum) > len(polygon):
+            polygon = pts_sum
+
+    if len(polygon) < 3 and pdf_text:
+        pts_pdf = extract_hk_wgs84_points(pdf_text)
+        # 防止把過多零散測點（例如 30 個獨立鑽探點）誤當單一多邊形
+        if 3 <= len(pts_pdf) <= 20:
+            polygon = pts_pdf
+        elif not polygon and 1 <= len(pts_pdf) <= 2:
+            polygon = pts_pdf
+
+    center = None
+    if polygon:
+        avg_lat = round(sum(p[0] for p in polygon) / len(polygon), 6)
+        avg_lon = round(sum(p[1] for p in polygon) / len(polygon), 6)
+        center = [avg_lat, avg_lon]
+
+    if len(polygon) >= 3:
+        coord_source = "wgs84_polygon"
+    elif len(polygon) >= 1:
+        coord_source = "wgs84_point"
+    elif preset_zone:
+        coord_source = "preset_approx"
+    else:
+        coord_source = "none"
+
+    return polygon, center, coord_source
 
 
 def extract_notice_no(text: str, pdf_url: str = "") -> str:
@@ -479,6 +631,17 @@ def analyze_notice(notice: dict, pdf_text: str, has_map_hint: bool, active_event
     if not isinstance(cancels, list):
         cancels = []
 
+    preset_zone = res.get("presetZone") if res.get("presetZone") in (
+        "vic_fireworks", "wanchai_drone", "westk_drone", "vic_swim"
+    ) else None
+
+    raw_coords = res.get("rawPolygonCoords") if isinstance(res.get("rawPolygonCoords"), list) else []
+    coord_summary = str(res.get("coordinatesSummary", "")).strip()
+
+    polygon, center, coord_source = ([], None, "none")
+    if priority in ("high", "medium"):
+        polygon, center, coord_source = resolve_event_geometry(raw_coords, coord_summary, pdf_text, preset_zone)
+
     return {
         "noticeNo": notice["noticeNo"],
         "date": notice["date"],
@@ -490,9 +653,12 @@ def analyze_notice(notice: dict, pdf_text: str, has_map_hint: bool, active_event
         "summary": str(res.get("summary", "")).strip(),
         "affectedWaters": str(res.get("affectedWaters", "")).strip(),
         "timeWindows": tw,
-        "presetZone": res.get("presetZone") if res.get("presetZone") in ("vic_fireworks", "wanchai_drone", "westk_drone", "vic_swim") else None,
-        "hasCoordinatesInText": bool(res.get("hasCoordinatesInText", False)),
-        "coordinatesSummary": str(res.get("coordinatesSummary", "")).strip(),
+        "presetZone": preset_zone,
+        "hasCoordinatesInText": bool(res.get("hasCoordinatesInText", False)) or (len(polygon) > 0),
+        "coordinatesSummary": coord_summary,
+        "polygon": polygon,
+        "center": center,
+        "coordSource": coord_source,
         "needsManualMapCheck": bool(res.get("needsManualMapCheck", False)) or (has_map_hint and priority in ("high", "medium")),
         "cancelsNoticeNos": [str(x).strip() for x in cancels if str(x).strip()],
         "aiProvider": provider,
@@ -563,12 +729,25 @@ def build_email_payload(alerts: list, all_results: list, is_test_only: bool):
             tw_strs.append(f"{s} 至 {e}" + (f"（{n}）" if n else ""))
         tw_text = "；".join(tw_strs) if tw_strs else "詳見官方 PDF"
 
+        poly_pts = item.get("polygon") or []
+        geo_note = (
+            f"已精準換算 {len(poly_pts)} 個 WGS84 地圖頂點"
+            if len(poly_pts) >= 3 else (
+                f"已定位 {len(poly_pts)} 個坐標點"
+                if len(poly_pts) >= 1 else (
+                    f"套用預設區：{item['presetZone']}"
+                    if item.get("presetZone") else "無正文坐標（前端僅提供 PDF）"
+                )
+            )
+        )
+
         text_lines.append(
             f"\n[{label}] {item['noticeNo']} {item['title']}\n"
             f"發出日期：{item['date']}\n"
             f"摘要：{item['summary']}\n"
             f"受影響水域：{item['affectedWaters'] or '-'}\n"
             f"時段：{tw_text}\n"
+            f"地圖坐標：{geo_note}\n"
             f"PDF：{item['pdfUrl']}"
         )
 
@@ -581,14 +760,16 @@ def build_email_payload(alerts: list, all_results: list, is_test_only: bool):
             f"<div style='margin-top:6px;font-size:12px;color:#334155;'><b>坐標重點：</b>{item['coordinatesSummary']}</div>"
             if item.get("coordinatesSummary") else ""
         )
-        preset_html = (
-            f"<span style='display:inline-block;margin-left:6px;padding:2px 7px;border-radius:999px;background:#e0f2fe;color:#0369a1;font-size:11px;'>預設區：{item['presetZone']}</span>"
-            if item.get("presetZone") else ""
+        geo_badge_col = "#047857" if len(poly_pts) >= 3 else "#0369a1"
+        geo_badge_bg = "#d1fae5" if len(poly_pts) >= 3 else "#e0f2fe"
+        geo_html = (
+            f"<span style='display:inline-block;margin-left:6px;padding:2px 7px;border-radius:999px;background:{geo_badge_bg};color:{geo_badge_col};font-size:11px;'>📍 {geo_note}</span>"
+            if item["priority"] in ("high", "medium") else ""
         )
 
         html_cards.append(
             f"<div style='border:1px solid {border_col};border-left:5px solid {border_col};background:{bg_col};border-radius:10px;padding:14px;margin-bottom:14px;'>"
-            f"<div style='font-size:12px;font-weight:700;color:{border_col};margin-bottom:4px;'>{label}{preset_html}</div>"
+            f"<div style='font-size:12px;font-weight:700;color:{border_col};margin-bottom:4px;'>{label}{geo_html}</div>"
             f"<div style='font-size:16px;font-weight:800;color:#0f172a;margin-bottom:6px;'>{item['noticeNo']}｜{item['title']}</div>"
             f"<div style='font-size:13px;color:#1e293b;line-height:1.6;'>{item['summary']}</div>"
             f"<div style='margin-top:8px;font-size:12.5px;color:#334155;'><b>受影響水域：</b>{item['affectedWaters'] or '見原文'}</div>"
@@ -666,7 +847,10 @@ def main():
             pdf_text, has_map_hint = extract_pdf_text(notice["pdfUrl"])
             analyzed = analyze_notice(notice, pdf_text, has_map_hint, active_events)
             results.append(analyzed)
-            print(f"[Analyzed] {no} -> priority={analyzed['priority']}, category={analyzed['category']}, engine={analyzed['aiProvider']}")
+            print(
+                f"[Analyzed] {no} -> priority={analyzed['priority']}, category={analyzed['category']}, "
+                f"geo={analyzed['coordSource']}({len(analyzed['polygon'])}pts), engine={analyzed['aiProvider']}"
+            )
 
             if analyzed["priority"] in ("high", "medium"):
                 alerts.append(analyzed)
@@ -687,6 +871,11 @@ def main():
                     "affectedWaters": analyzed["affectedWaters"],
                     "timeWindows": analyzed["timeWindows"],
                     "presetZone": analyzed["presetZone"],
+                    "polygon": analyzed["polygon"],
+                    "center": analyzed["center"],
+                    "coordSource": analyzed["coordSource"],
+                    "coordinatesSummary": analyzed["coordinatesSummary"],
+                    "needsManualMapCheck": analyzed["needsManualMapCheck"],
                     "pdfUrl": analyzed["pdfUrl"],
                     "analyzedAt": analyzed["analyzedAt"],
                 })
