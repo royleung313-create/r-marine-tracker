@@ -5,8 +5,8 @@ R! Marine — AI 海事哨兵（第一批：每日自動掃描海事處通告 PD
 - 數據源 1（主力）：海事處官方開放數據 CSV（DATA.GOV.HK 繁中／英文）
 - 數據源 2（後備）：海事處網頁動態抓取（含 RSS XML 自動探索）
 - 數據源 3（兜底）：R! Marine 氣象 Worker 已解析之 mdNotices
-- AI 主力：Groq (llama-3.3-70b-versatile)
-- AI 後備：Cloudflare Workers AI (@cf/meta/llama-3.3-70b-instruct-fp8-fast)
+- AI 主力：Groq (openai/gpt-oss-120b → openai/gpt-oss-20b)
+- AI 後備：Cloudflare Workers AI (@cf/meta/llama-3.3-70b-instruct-fp8-fast → @cf/qwen/qwen3-30b-a3b-fp8)
 - 匿名寄信：經 Google Apps Script 中轉（公開日誌與倉庫零曝光個人 Email）
 """
 
@@ -39,6 +39,10 @@ WORKER_FALLBACK_URL = "https://r-marine-api.royyyy.workers.dev"
 STATE_PATH = "data/mdn-state.json"
 EVENTS_PATH = "data/temp-events.json"
 
+# 增量掃描時只檢查最新 30 份通告，避免 CSV 載入舊年份通告時回頭重掃
+RECENT_WINDOW = 30
+MAX_SEEN_KEEP = 2000
+
 HTTP_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
     "Accept-Language": "zh-HK,zh-TW;q=0.9,en;q=0.8",
@@ -60,7 +64,7 @@ SYSTEM_PROMPT = """你是香港海事安全分析員，專責閱讀香港海事�
    - 設置、撤銷或更改：錨地（特別是危險品錨地）、避風塘、航速限制區、禁區／限制區永久界線、海岸公園、機場進口航道、分道航行制（TSS）、跨海大橋法定淨空高度、VTC 頻道分區。
    - 重要法例／長期航行新規。
 2. "medium"（中優先 — 大型臨時封海或大型海上公眾活動）：
-   - 維港或主要海域煙花匯演、大型無人機／燈光匯演、維港渡海泳、大型龍舟賽、大型海上巡遊、大範圍臨時封港或主要航道全面封閉。
+   - 維港或主要海域煙花匯演、大型無人機／燈光匯演、維港渡海泳、大型龍舟賽、大型帆船／滑浪風帆賽、大型海上巡遊、大範圍臨時封港或主要航道全面封閉。
    - 若新通告係「取消／改期／修訂」現有生效中嘅大型活動，亦歸為 "medium"，並喺 cancelsNoticeNos 填入被取代嘅舊通告編號。
 3. "low"（低優先 — 日常零星工程或一般提示）：
    - 局部海事工程、海底鑽探／地盤勘測、鋪設海底電纜／水管、珊瑚或水質測量、單一碼頭／登岸梯級短暫維修封閉、小型局部限制區（非維港大型活動）、單宗海事意外安全通告、供船隻經營人一般參考。
@@ -247,7 +251,6 @@ def fetch_from_html_or_rss() -> list:
             r.encoding = "utf-8"
             soup = BeautifulSoup(r.text, "html.parser")
 
-            # 1) 直接掃描頁內所有指向 mdn PDF 嘅連結（不限於 <tr>）
             raw_items = []
             for a in soup.find_all("a", href=re.compile(r"\.pdf(\?|$)", re.I)):
                 pdf_url = urljoin(page_url, a.get("href", "").strip())
@@ -271,7 +274,6 @@ def fetch_from_html_or_rss() -> list:
                 print(f"[MDN HTML] Loaded {len(notices)} notices from {page_url} (latest: {notices[0]['noticeNo']})")
                 return notices
 
-            # 2) 若 HTML 由前端 JS 動態載入，嘗試自動跟蹤頁內 RSS / XML / JSON 連結
             for a in soup.find_all("a", href=re.compile(r"(rss|\.xml)", re.I)):
                 rss_url = urljoin(page_url, a.get("href", "").strip())
                 try:
@@ -358,34 +360,50 @@ def parse_json_from_llm(raw_text: str) -> dict:
     return json.loads(txt[start:end + 1])
 
 
-def call_groq(user_prompt: str) -> dict:
+def call_groq(user_prompt: str) -> tuple:
+    """使用 Groq 免費層現行主力模型（openai/gpt-oss-120b → openai/gpt-oss-20b）。"""
     if not GROQ_API_KEY:
         raise RuntimeError("GROQ_API_KEY not configured")
     url = "https://api.groq.com/openai/v1/chat/completions"
-    payload = {
-        "model": "llama-3.3-70b-versatile",
-        "temperature": 0.1,
-        "response_format": {"type": "json_object"},
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user_prompt},
-        ],
-    }
-    r = requests.post(
-        url,
-        headers={
-            "Authorization": f"Bearer {GROQ_API_KEY}",
-            "Content-Type": "application/json",
-        },
-        json=payload,
-        timeout=45,
-    )
-    r.raise_for_status()
-    content = r.json()["choices"][0]["message"]["content"]
-    return parse_json_from_llm(content)
+    models = [
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+    ]
+    last_err = None
+    for model in models:
+        try:
+            payload = {
+                "model": model,
+                "temperature": 0.1,
+                "reasoning_effort": "low",
+                "max_completion_tokens": 2048,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": user_prompt},
+                ],
+            }
+            r = requests.post(
+                url,
+                headers={
+                    "Authorization": f"Bearer {GROQ_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+                timeout=45,
+            )
+            if not r.ok:
+                detail = r.text[:220].replace("\n", " ")
+                raise RuntimeError(f"HTTP {r.status_code} ({model}): {detail}")
+            content = r.json()["choices"][0]["message"]["content"]
+            return parse_json_from_llm(content), f"groq ({model})"
+        except Exception as e:
+            last_err = e
+            print(f"[AI] Groq ({model}) failed: {e}")
+    raise RuntimeError(f"Groq all models failed: {last_err}")
 
 
-def call_cf_workers_ai(user_prompt: str) -> dict:
+def call_cf_workers_ai(user_prompt: str) -> tuple:
     if not CF_ACCOUNT_ID or not CF_API_TOKEN:
         raise RuntimeError("Cloudflare Workers AI credentials not configured")
     models = [
@@ -398,7 +416,7 @@ def call_cf_workers_ai(user_prompt: str) -> dict:
             url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/{model}"
             payload = {
                 "temperature": 0.1,
-                "max_tokens": 1200,
+                "max_tokens": 1400,
                 "messages": [
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": user_prompt},
@@ -420,8 +438,8 @@ def call_cf_workers_ai(user_prompt: str) -> dict:
             if not content and isinstance(result.get("choices"), list) and result["choices"]:
                 content = result["choices"][0].get("message", {}).get("content", "")
             if isinstance(content, dict):
-                return content
-            return parse_json_from_llm(str(content or ""))
+                return content, "cloudflare-workers-ai"
+            return parse_json_from_llm(str(content or "")), "cloudflare-workers-ai"
         except Exception as e:
             last_err = e
             print(f"[AI] Workers AI fallback ({model}) failed: {e}")
@@ -443,13 +461,11 @@ def analyze_notice(notice: dict, pdf_text: str, has_map_hint: bool, active_event
         f"通告 PDF 內容：\n{pdf_text or '(無法抽取文字，可能為純圖像 PDF)'}"
     )
 
-    provider = "groq"
     try:
-        res = call_groq(user_prompt)
+        res, provider = call_groq(user_prompt)
     except Exception as e:
-        print(f"[AI] Groq failed for {notice['noticeNo']} ({e}); switching to Cloudflare Workers AI")
-        provider = "cloudflare-workers-ai"
-        res = call_cf_workers_ai(user_prompt)
+        print(f"[AI] Groq unavailable for {notice['noticeNo']} ({e}); switching to Cloudflare Workers AI")
+        res, provider = call_cf_workers_ai(user_prompt)
 
     priority = str(res.get("priority", "low")).lower().strip()
     if priority not in ("high", "medium", "low"):
@@ -637,8 +653,9 @@ def main():
                 seen_set.add(older["noticeNo"])
         print(f"[Mode] First-run bootstrap: analyzing latest {len(to_process)}, marking {max(0, len(notices) - 3)} older notices as seen.")
     else:
-        to_process = [n for n in notices if n["noticeNo"] not in seen_set][:12]
-        print(f"[Mode] Incremental scan: {len(to_process)} unread notice(s).")
+        # 只從最新 RECENT_WINDOW 份通告入面搵未讀，永唔回頭重掃舊年份通告
+        to_process = [n for n in notices[:RECENT_WINDOW] if n["noticeNo"] not in seen_set][:12]
+        print(f"[Mode] Incremental scan (latest {RECENT_WINDOW}): {len(to_process)} unread notice(s).")
 
     results = []
     alerts = []
@@ -689,7 +706,7 @@ def main():
     else:
         print(f"[Mail] No high/medium alerts ({len(results)} analyzed). No email sent.")
 
-    state["seen"] = seen_list[:400]
+    state["seen"] = seen_list[:MAX_SEEN_KEEP]
     state["lastRunAt"] = now_hkt().isoformat(timespec="seconds")
     save_json(STATE_PATH, state)
 
