@@ -2,16 +2,21 @@
 # -*- coding: utf-8 -*-
 """
 R! Marine — AI 海事哨兵（第一批：每日自動掃描海事處通告 PDF ＋ 分級寄信）
-- 主力 AI：Groq (llama-3.3-70b-versatile)
-- 後備 AI：Cloudflare Workers AI (@cf/meta/llama-3.3-70b-instruct-fp8-fast)
+- 數據源 1（主力）：海事處官方開放數據 CSV（DATA.GOV.HK 繁中／英文）
+- 數據源 2（後備）：海事處網頁動態抓取（含 RSS XML 自動探索）
+- 數據源 3（兜底）：R! Marine 氣象 Worker 已解析之 mdNotices
+- AI 主力：Groq (llama-3.3-70b-versatile)
+- AI 後備：Cloudflare Workers AI (@cf/meta/llama-3.3-70b-instruct-fp8-fast)
 - 匿名寄信：經 Google Apps Script 中轉（公開日誌與倉庫零曝光個人 Email）
 """
 
+import csv
 import io
 import json
 import os
 import re
 import sys
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin
 
@@ -21,13 +26,22 @@ from pypdf import PdfReader
 
 HKT = timezone(timedelta(hours=8))
 
-MDN_TC_URL = "https://www.mardep.gov.hk/tc/legislation/notices/md-notices/index.html"
-MDN_EN_URL = "https://www.mardep.gov.hk/en/legislation/notices/md-notices/index.html"
+MDN_CSV_URLS = [
+    "https://www.mardep.gov.hk/filemanager/notice/tc/marine_department_notice_tc.csv",
+    "https://www.mardep.gov.hk/filemanager/notice/en/marine_department_notice_en.csv",
+]
+MDN_PAGE_URLS = [
+    "https://www.mardep.gov.hk/tc/legislation/notices/md-notices/index.html",
+    "https://www.mardep.gov.hk/en/legislation/notices/md-notices/index.html",
+]
+WORKER_FALLBACK_URL = "https://r-marine-api.royyyy.workers.dev"
+
 STATE_PATH = "data/mdn-state.json"
 EVENTS_PATH = "data/temp-events.json"
 
 HTTP_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (compatible; R-Marine-Sentinel/1.0)"
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+    "Accept-Language": "zh-HK,zh-TW;q=0.9,en;q=0.8",
 }
 
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
@@ -95,53 +109,221 @@ def save_json(path: str, data):
         f.write("\n")
 
 
-def fetch_mdn_list():
-    """抓取海事處佈告首頁列表，回傳 [{noticeNo, date, title, pdfUrl}, ...]（由最新到舊）。"""
-    last_err = None
-    for page_url in (MDN_TC_URL, MDN_EN_URL):
+def extract_notice_no(text: str, pdf_url: str = "") -> str:
+    """從文字或 PDF 檔名（如 mdn26219c.pdf）提取標準通告編號 N/YYYY。"""
+    m = re.search(r"\b(\d{1,4})\s*/\s*(20\d{2})\b", text or "")
+    if m:
+        return f"{int(m.group(1))}/{m.group(2)}"
+    m2 = re.search(r"mdn(\d{2})(\d{3,4})", pdf_url or "", re.I)
+    if m2:
+        year = 2000 + int(m2.group(1))
+        num = int(m2.group(2))
+        return f"{num}/{year}"
+    return ""
+
+
+def notice_sort_key(item: dict):
+    m = re.match(r"^(\d+)/(\d{4})$", str(item.get("noticeNo", "")))
+    if m:
+        return (int(m.group(2)), int(m.group(1)))
+    return (0, 0)
+
+
+def normalize_and_sort_notices(raw_list: list) -> list:
+    dedup = {}
+    for item in raw_list:
+        no = str(item.get("noticeNo") or "").strip()
+        pdf_url = str(item.get("pdfUrl") or "").strip()
+        if not no or not pdf_url:
+            continue
+        if no not in dedup:
+            dedup[no] = {
+                "noticeNo": no,
+                "date": str(item.get("date") or "").strip(),
+                "title": re.sub(r"\s*PDF\s*$", "", str(item.get("title") or "").strip(), flags=re.I).strip() or f"海事處佈告 {no}",
+                "pdfUrl": pdf_url,
+            }
+    return sorted(dedup.values(), key=notice_sort_key, reverse=True)
+
+
+def fetch_from_official_csv() -> list:
+    """主力數據源：海事處官方開放數據 CSV（DATA.GOV.HK 實時同步）。"""
+    for csv_url in MDN_CSV_URLS:
         try:
-            r = requests.get(page_url, headers=HTTP_HEADERS, timeout=25)
+            r = requests.get(csv_url, headers=HTTP_HEADERS, timeout=25)
             r.raise_for_status()
-            r.encoding = "utf-8"
-            soup = BeautifulSoup(r.text, "html.parser")
-            notices = []
-            seen_nos = set()
+            text = r.content.decode("utf-8-sig", errors="replace")
+            rows = list(csv.reader(io.StringIO(text)))
+            if len(rows) < 2:
+                print(f"[MDN CSV] Too few rows ({len(rows)}) from {csv_url}")
+                continue
 
-            for tr in soup.find_all("tr"):
-                a = tr.find("a", href=re.compile(r"\.pdf(\?|$)", re.I))
-                if not a:
-                    continue
-                row_text = " ".join(tr.get_text(" ", strip=True).split())
-                m_no = re.search(r"\b(\d{1,4}/\d{4})\b", row_text)
-                if not m_no:
-                    continue
-                notice_no = m_no.group(1)
-                if notice_no in seen_nos:
-                    continue
-                seen_nos.add(notice_no)
+            headers = [h.strip().lower() for h in rows[0]]
+            idx_date = next((i for i, h in enumerate(headers) if any(k in h for k in ("日期", "date"))), -1)
+            idx_no = next((i for i, h in enumerate(headers) if any(k in h for k in ("編號", "number", "no"))), -1)
+            idx_title = next((i for i, h in enumerate(headers) if any(k in h for k in ("標題", "title", "subject"))), -1)
+            idx_url = next((i for i, h in enumerate(headers) if any(k in h for k in ("網址", "連結", "url", "link"))), -1)
 
-                tds = [td.get_text(" ", strip=True) for td in tr.find_all("td")]
-                date_str = tds[0] if len(tds) >= 1 else ""
-                title = re.sub(r"\s*PDF\s*$", "", a.get_text(" ", strip=True), flags=re.I).strip()
-                if not title and len(tds) >= 3:
-                    title = re.sub(r"\s*PDF\s*$", "", tds[2], flags=re.I).strip()
-                pdf_url = urljoin(page_url, a.get("href", "").strip())
+            raw_items = []
+            for row in rows[1:]:
+                if not row or not any(c.strip() for c in row):
+                    continue
+                cells = [c.strip() for c in row]
 
-                notices.append({
+                pdf_url = cells[idx_url] if (0 <= idx_url < len(cells)) else ""
+                if not re.search(r"\.pdf(\?|$)", pdf_url, re.I):
+                    pdf_url = next((c for c in cells if re.search(r"https?://.*\.pdf(\?|$)", c, re.I)), "")
+                if not pdf_url:
+                    continue
+                pdf_url = urljoin("https://www.mardep.gov.hk/", pdf_url)
+
+                no_cell = cells[idx_no] if (0 <= idx_no < len(cells)) else ""
+                notice_no = extract_notice_no(no_cell, pdf_url) or extract_notice_no(" ".join(cells), pdf_url)
+                if not notice_no:
+                    continue
+
+                date_str = cells[idx_date] if (0 <= idx_date < len(cells)) else ""
+                if not date_str:
+                    date_str = next((c for c in cells if re.search(r"\d{4}[-/年]\d{1,2}[-/月]\d{1,2}", c)), "")
+
+                title = cells[idx_title] if (0 <= idx_title < len(cells)) else ""
+                if not title:
+                    candidates = [
+                        c for c in cells
+                        if c and c != date_str and c != no_cell and not c.lower().startswith("http")
+                    ]
+                    title = max(candidates, key=len) if candidates else f"海事處佈告 {notice_no}"
+
+                raw_items.append({
                     "noticeNo": notice_no,
                     "date": date_str,
                     "title": title,
                     "pdfUrl": pdf_url,
                 })
 
+            notices = normalize_and_sort_notices(raw_items)
             if notices:
-                print(f"[MDN] Fetched {len(notices)} notices from {page_url}")
+                print(f"[MDN CSV] Loaded {len(notices)} notices from {csv_url} (latest: {notices[0]['noticeNo']})")
                 return notices
+            print(f"[MDN CSV] Parsed 0 notices from {csv_url} (headers={headers})")
         except Exception as e:
-            last_err = e
-            print(f"[MDN] Fetch failed for {page_url}: {e}")
+            print(f"[MDN CSV] Failed {csv_url}: {e}")
+    return []
 
-    raise RuntimeError(f"Unable to fetch MDN index: {last_err}")
+
+def parse_rss_xml(xml_bytes: bytes, base_url: str) -> list:
+    root = ET.fromstring(xml_bytes)
+    raw_items = []
+    for item in root.findall(".//item"):
+        title = (item.findtext("title") or "").strip()
+        link = (item.findtext("link") or "").strip()
+        pub_date = (item.findtext("pubDate") or "").strip()
+        desc = (item.findtext("description") or "").strip()
+        pdf_url = link
+        if not re.search(r"\.pdf(\?|$)", pdf_url, re.I):
+            m_pdf = re.search(r"https?://[^\s\"'<>]+\.pdf", desc, re.I)
+            if m_pdf:
+                pdf_url = m_pdf.group(0)
+        if not pdf_url or not re.search(r"\.pdf(\?|$)", pdf_url, re.I):
+            continue
+        pdf_url = urljoin(base_url, pdf_url)
+        notice_no = extract_notice_no(f"{title} {desc}", pdf_url)
+        if notice_no:
+            raw_items.append({
+                "noticeNo": notice_no,
+                "date": pub_date,
+                "title": title,
+                "pdfUrl": pdf_url,
+            })
+    return normalize_and_sort_notices(raw_items)
+
+
+def fetch_from_html_or_rss() -> list:
+    """後備數據源：掃描海事處佈告網頁內嘅 PDF 連結或自動探索頁內 RSS XML。"""
+    for page_url in MDN_PAGE_URLS:
+        try:
+            r = requests.get(page_url, headers=HTTP_HEADERS, timeout=25)
+            r.raise_for_status()
+            r.encoding = "utf-8"
+            soup = BeautifulSoup(r.text, "html.parser")
+
+            # 1) 直接掃描頁內所有指向 mdn PDF 嘅連結（不限於 <tr>）
+            raw_items = []
+            for a in soup.find_all("a", href=re.compile(r"\.pdf(\?|$)", re.I)):
+                pdf_url = urljoin(page_url, a.get("href", "").strip())
+                if "mdn" not in pdf_url.lower() and "notice" not in pdf_url.lower():
+                    continue
+                parent_txt = " ".join(a.parent.get_text(" ", strip=True).split()) if a.parent else ""
+                notice_no = extract_notice_no(parent_txt, pdf_url)
+                if not notice_no:
+                    continue
+                title = re.sub(r"\s*PDF\s*$", "", a.get_text(" ", strip=True), flags=re.I).strip()
+                m_date = re.search(r"(\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}\s+[A-Za-z]{3}\s+\d{4}|\d{4}[-/]\d{1,2}[-/]\d{1,2})", parent_txt)
+                raw_items.append({
+                    "noticeNo": notice_no,
+                    "date": m_date.group(1) if m_date else "",
+                    "title": title,
+                    "pdfUrl": pdf_url,
+                })
+
+            notices = normalize_and_sort_notices(raw_items)
+            if notices:
+                print(f"[MDN HTML] Loaded {len(notices)} notices from {page_url} (latest: {notices[0]['noticeNo']})")
+                return notices
+
+            # 2) 若 HTML 由前端 JS 動態載入，嘗試自動跟蹤頁內 RSS / XML / JSON 連結
+            for a in soup.find_all("a", href=re.compile(r"(rss|\.xml)", re.I)):
+                rss_url = urljoin(page_url, a.get("href", "").strip())
+                try:
+                    rr = requests.get(rss_url, headers=HTTP_HEADERS, timeout=20)
+                    rr.raise_for_status()
+                    rss_notices = parse_rss_xml(rr.content, rss_url)
+                    if rss_notices:
+                        print(f"[MDN RSS] Loaded {len(rss_notices)} notices from {rss_url} (latest: {rss_notices[0]['noticeNo']})")
+                        return rss_notices
+                except Exception as re_err:
+                    print(f"[MDN RSS] Skip {rss_url}: {re_err}")
+        except Exception as e:
+            print(f"[MDN HTML] Failed {page_url}: {e}")
+    return []
+
+
+def fetch_from_worker_fallback() -> list:
+    """兜底數據源：向 R! Marine 現有 Cloudflare Worker 讀取已整理之 mdNotices。"""
+    try:
+        r = requests.get(WORKER_FALLBACK_URL, headers=HTTP_HEADERS, timeout=25)
+        r.raise_for_status()
+        data = r.json()
+        md_list = ((data.get("hko") or {}).get("mdNotices")) or []
+        raw_items = []
+        for item in md_list:
+            link = str(item.get("link") or "").strip()
+            title = str(item.get("title") or "").strip()
+            date_str = str(item.get("date") or "").strip()
+            notice_no = extract_notice_no(title, link)
+            if notice_no and link:
+                raw_items.append({
+                    "noticeNo": notice_no,
+                    "date": date_str,
+                    "title": title,
+                    "pdfUrl": link,
+                })
+        notices = normalize_and_sort_notices(raw_items)
+        if notices:
+            print(f"[MDN Worker] Loaded {len(notices)} notices from Worker fallback (latest: {notices[0]['noticeNo']})")
+            return notices
+    except Exception as e:
+        print(f"[MDN Worker] Fallback failed: {e}")
+    return []
+
+
+def fetch_mdn_list() -> list:
+    """三層備援抓取海事處佈告列表，回傳由新到舊排序的清單。"""
+    for fn in (fetch_from_official_csv, fetch_from_html_or_rss, fetch_from_worker_fallback):
+        notices = fn()
+        if notices:
+            return notices
+    raise RuntimeError("All 3 MDN index sources (Official CSV, HTML/RSS, Worker fallback) returned 0 notices.")
 
 
 def extract_pdf_text(pdf_url: str):
