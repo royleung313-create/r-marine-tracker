@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-13T19:13:21+08:00",
+  "updatedAt": "2026-12-14T10:54:04+08:00",
   "events": [
     {
       "noticeNo": "238/2026",
@@ -54,50 +54,6 @@
       "needsManualMapCheck": true,
       "pdfUrl": "https://www.mardep.gov.hk/filemanager/tc/share/notices/pdf/mdn26238c.pdf",
       "analyzedAt": "2026-12-11T18:13:29+08:00"
-    },
-    {
-      "noticeNo": "239/2026",
-      "date": "2026/12/07",
-      "title": "滑浪風帆比賽及封閉登岸梯級",
-      "category": "race",
-      "shortBadge": "🏄‍♂️ 滑浪風帆賽",
-      "summary": "2026年12月13日09:00至16:30，於維多利亞港舉行滑浪風帆比賽，期間比賽區域以(A)-(D)四點座標圍繞，並暫時封閉灣仔繞道五號及六號登岸梯級，船隻須改用其他登岸設施。",
-      "affectedWaters": "維多利亞港",
-      "timeWindows": [
-        {
-          "start": "2026-12-13T09:00:00+08:00",
-          "end": "2026-12-13T16:30:00+08:00",
-          "note": "比賽期間"
-        }
-      ],
-      "presetZone": null,
-      "polygon": [
-        [
-          22.283,
-          114.176733
-        ],
-        [
-          22.285067,
-          114.176733
-        ],
-        [
-          22.2846,
-          114.1809
-        ],
-        [
-          22.284317,
-          114.1809
-        ]
-      ],
-      "center": [
-        22.284246,
-        114.178816
-      ],
-      "coordSource": "wgs84_polygon",
-      "coordinatesSummary": "比賽區域由四點 (A)-(D) 座標圍繞，形成約0.02平方海里區域。",
-      "needsManualMapCheck": true,
-      "pdfUrl": "https://www.mardep.gov.hk/filemanager/tc/share/notices/pdf/mdn26239c.pdf",
-      "analyzedAt": "2026-12-11T18:13:26+08:00"
     },
     {
       "noticeNo": "240/2026",
