@@ -1,6 +1,94 @@
 {
-  "updatedAt": "2026-12-22T09:56:15+08:00",
+  "updatedAt": "2026-12-22T18:42:58+08:00",
   "events": [
+    {
+      "noticeNo": "251/2026",
+      "date": "2026/12/21",
+      "title": "在舂坎灣海面設立限制區",
+      "category": "drone",
+      "shortBadge": "🚁 舂坎灣無人機",
+      "summary": "於2026年12月28日1600至2200時在舂坎灣海面設立限制區，供無人機表演使用，除政府小輪及獲准船隻外，其他船隻不得進入或停留。若惡劣天氣或緊急情況，表演將延至2027年1月6日。",
+      "affectedWaters": "舂坎灣海面",
+      "timeWindows": [
+        {
+          "start": "2026-12-28T16:00:00+08:00",
+          "end": "2026-12-28T22:00:00+08:00",
+          "note": "表演期間"
+        }
+      ],
+      "presetZone": null,
+      "polygon": [
+        [
+          22.215833,
+          114.198783
+        ],
+        [
+          22.218633,
+          114.1988
+        ],
+        [
+          22.218633,
+          114.20025
+        ],
+        [
+          22.216667,
+          114.20025
+        ]
+      ],
+      "center": [
+        22.217441,
+        114.199521
+      ],
+      "coordSource": "wgs84_polygon",
+      "coordinatesSummary": "限制區由(A)至(D)四點座標圍成，形成約0.1海里範圍的臨時禁航區。",
+      "needsManualMapCheck": true,
+      "pdfUrl": "https://www.mardep.gov.hk/filemanager/tc/share/notices/pdf/mdn26251c.pdf",
+      "analyzedAt": "2026-12-22T18:42:57+08:00"
+    },
+    {
+      "noticeNo": "252/2026",
+      "date": "2026/12/21",
+      "title": "紅磡新海濱對開海面設立限制區",
+      "category": "fireworks",
+      "shortBadge": "🎆 紅磡煙火封海",
+      "summary": "於2026年12月30日至2027年1月1日每日1600至2200時，在紅磡新海濱對開的維多利亞港海面設立限制區，以舉行煙火特別效果物料無人機表演，期間尖沙咀二號及五號登岸梯級暫時封閉，除政府小輪及獲准船隻外，其他船隻不得進入。",
+      "affectedWaters": "維多利亞港紅磡新海濱對開海面",
+      "timeWindows": [
+        {
+          "start": "2026-12-30T16:00:00+08:00",
+          "end": "2027-01-01T22:00:00+08:00",
+          "note": "表演期間"
+        }
+      ],
+      "presetZone": null,
+      "polygon": [
+        [
+          22.297667,
+          114.18305
+        ],
+        [
+          22.296417,
+          114.18415
+        ],
+        [
+          22.293867,
+          114.1787
+        ],
+        [
+          22.296233,
+          114.177183
+        ]
+      ],
+      "center": [
+        22.296046,
+        114.180771
+      ],
+      "coordSource": "wgs84_polygon",
+      "coordinatesSummary": "限制區由(A)至(D)四點座標圍成，形成對開海面區域",
+      "needsManualMapCheck": true,
+      "pdfUrl": "https://www.mardep.gov.hk/filemanager/tc/share/notices/pdf/mdn26252c.pdf",
+      "analyzedAt": "2026-12-22T18:42:55+08:00"
+    },
     {
       "noticeNo": "246/2026",
       "date": "2026/12/16",
@@ -113,60 +201,6 @@
       "needsManualMapCheck": true,
       "pdfUrl": "https://www.mardep.gov.hk/filemanager/en/share/notices/pdf/mdn26247.pdf",
       "analyzedAt": "2026-12-18T18:38:18+08:00"
-    },
-    {
-      "noticeNo": "238/2026",
-      "date": "2026/12/04",
-      "title": "紅磡新海濱對開海面設立限制區",
-      "category": "drone",
-      "shortBadge": "🚁 紅磡無人機表演",
-      "summary": "於2026年12月17日、23日及30日，於紅磡新海濱對開的維多利亞港海面設立臨時限制區，供無人機表演使用，時間為1700至2200。期間尖沙咀五號梯台暫時封閉，除政府小輪及獲准船隻外，其他船隻不得進入限制區。",
-      "affectedWaters": "紅磡新海濱對開的維多利亞港海面",
-      "timeWindows": [
-        {
-          "start": "2026-12-17T17:00:00+08:00",
-          "end": "2026-12-17T22:00:00+08:00",
-          "note": "無人機表演"
-        },
-        {
-          "start": "2026-12-23T17:00:00+08:00",
-          "end": "2026-12-23T22:00:00+08:00",
-          "note": "無人機表演"
-        },
-        {
-          "start": "2026-12-30T17:00:00+08:00",
-          "end": "2026-12-30T22:00:00+08:00",
-          "note": "無人機表演"
-        }
-      ],
-      "presetZone": null,
-      "polygon": [
-        [
-          22.297667,
-          114.18305
-        ],
-        [
-          22.297317,
-          114.183383
-        ],
-        [
-          22.29545,
-          114.181033
-        ],
-        [
-          22.297667,
-          114.178933
-        ]
-      ],
-      "center": [
-        22.297025,
-        114.1816
-      ],
-      "coordSource": "wgs84_polygon",
-      "coordinatesSummary": "限制區由(A)至(D)四點座標圍成，形成紅磡新海濱對開的臨時封海區域。",
-      "needsManualMapCheck": true,
-      "pdfUrl": "https://www.mardep.gov.hk/filemanager/tc/share/notices/pdf/mdn26238c.pdf",
-      "analyzedAt": "2026-12-11T18:13:29+08:00"
     },
     {
       "noticeNo": "240/2026",
