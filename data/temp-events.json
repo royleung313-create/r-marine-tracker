@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-25T01:06:03+08:00",
+  "updatedAt": "2026-12-25T15:29:29+08:00",
   "events": [
     {
       "noticeNo": "255/2026",
@@ -168,55 +168,6 @@
       "needsManualMapCheck": true,
       "pdfUrl": "https://www.mardep.gov.hk/filemanager/tc/share/notices/pdf/mdn26252c.pdf",
       "analyzedAt": "2026-12-22T18:42:55+08:00"
-    },
-    {
-      "noticeNo": "247/2026",
-      "date": "2026/12/18",
-      "title": "暫時只有英文版本",
-      "category": "drone",
-      "shortBadge": "🚁 啟德無人機表演",
-      "summary": "於2026年12月22日（彩排）及12月24日（正式表演）於維多利亞港啟德郵輪碼頭海域設立臨時限制區，時間為1700至2300時，除政府船隻及獲准參與表演之船隻外，其他船舶不得進入。",
-      "affectedWaters": "維多利亞港啟德郵輪碼頭海域",
-      "timeWindows": [
-        {
-          "start": "2026-12-22T17:00:00+08:00",
-          "end": "2026-12-22T23:00:00+08:00",
-          "note": "彩排"
-        },
-        {
-          "start": "2026-12-24T17:00:00+08:00",
-          "end": "2026-12-24T23:00:00+08:00",
-          "note": "正式表演"
-        }
-      ],
-      "presetZone": null,
-      "polygon": [
-        [
-          22.304383,
-          114.214317
-        ],
-        [
-          22.30215,
-          114.212017
-        ],
-        [
-          22.30625,
-          114.20735
-        ],
-        [
-          22.30855,
-          114.209667
-        ]
-      ],
-      "center": [
-        22.305333,
-        114.210838
-      ],
-      "coordSource": "wgs84_polygon",
-      "coordinatesSummary": "限制區由四點 (A)22°18.263'N 114°12.859'E、(B)22°18.129'N 114°12.721'E、(C)22°18.375'N 114°12.441'E、(D)22°18.513'N 114°12.580'E 及相鄰海岸線構成。",
-      "needsManualMapCheck": true,
-      "pdfUrl": "https://www.mardep.gov.hk/filemanager/en/share/notices/pdf/mdn26247.pdf",
-      "analyzedAt": "2026-12-18T18:38:18+08:00"
     },
     {
       "noticeNo": "240/2026",
