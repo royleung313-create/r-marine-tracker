@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2027-01-02T01:58:42+08:00",
+  "updatedAt": "2027-01-02T15:36:11+08:00",
   "events": [
     {
       "noticeNo": "263/2026",
@@ -59,50 +59,6 @@
       "needsManualMapCheck": true,
       "pdfUrl": "https://www.mardep.gov.hk/filemanager/en/share/notices/pdf/mdn26263.pdf",
       "analyzedAt": "2027-01-01T01:45:29+08:00"
-    },
-    {
-      "noticeNo": "252/2026",
-      "date": "2026/12/21",
-      "title": "紅磡新海濱對開海面設立限制區",
-      "category": "fireworks",
-      "shortBadge": "🎆 紅磡煙火封海",
-      "summary": "於2026年12月30日至2027年1月1日每日1600至2200時，在紅磡新海濱對開的維多利亞港海面設立限制區，以舉行煙火特別效果物料無人機表演，期間尖沙咀二號及五號登岸梯級暫時封閉，除政府小輪及獲准船隻外，其他船隻不得進入。",
-      "affectedWaters": "維多利亞港紅磡新海濱對開海面",
-      "timeWindows": [
-        {
-          "start": "2026-12-30T16:00:00+08:00",
-          "end": "2027-01-01T22:00:00+08:00",
-          "note": "表演期間"
-        }
-      ],
-      "presetZone": null,
-      "polygon": [
-        [
-          22.297667,
-          114.18305
-        ],
-        [
-          22.296417,
-          114.18415
-        ],
-        [
-          22.293867,
-          114.1787
-        ],
-        [
-          22.296233,
-          114.177183
-        ]
-      ],
-      "center": [
-        22.296046,
-        114.180771
-      ],
-      "coordSource": "wgs84_polygon",
-      "coordinatesSummary": "限制區由(A)至(D)四點座標圍成，形成對開海面區域",
-      "needsManualMapCheck": true,
-      "pdfUrl": "https://www.mardep.gov.hk/filemanager/tc/share/notices/pdf/mdn26252c.pdf",
-      "analyzedAt": "2026-12-22T18:42:55+08:00"
     },
     {
       "noticeNo": "240/2026",
